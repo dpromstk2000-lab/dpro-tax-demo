@@ -2,16 +2,22 @@ name: DPRO TAX R142 Synthetic Demo Continuous Release Lock QA
 
 on:
   push:
-    branches: [main]
+    branches: [main, tax-r13c-qa]
     paths:
       - 'R117_DEMO_*'
       - 'index.html'
+      - 'tax-*.html'
+      - 'tax-*.js'
+      - 'tax-*.css'
       - '.github/workflows/dpro-tax-r142-public-demo-release-lock-qa.yml'
   pull_request:
     branches: [main]
     paths:
       - 'R117_DEMO_*'
       - 'index.html'
+      - 'tax-*.html'
+      - 'tax-*.js'
+      - 'tax-*.css'
       - '.github/workflows/dpro-tax-r142-public-demo-release-lock-qa.yml'
   workflow_dispatch:
 
@@ -46,7 +52,7 @@ jobs:
           test -f R117_DEMO_styles.css
           echo 'R142_SOURCE_STRUCTURE_AND_JS_SYNTAX_OK'
 
-      - name: R142 pinned 9-file static and no-network QA
+      - name: R142 + R13C pinned source and no-network QA
         shell: bash
         run: |
           set -euo pipefail
@@ -57,17 +63,25 @@ jobs:
           from pathlib import Path
           import re,sys,json,hashlib
           ROOT=Path(sys.argv[1] if len(sys.argv)>1 else '.')
-          FILES=['index.html','R117_DEMO_index.html','R117_DEMO_owner.html','R117_DEMO_member.html','R117_DEMO_owner-ipad.html','R117_DEMO_system-check.html']
+          FILES=['index.html','R117_DEMO_index.html','R117_DEMO_owner.html','R117_DEMO_member.html','R117_DEMO_owner-ipad.html','R117_DEMO_system-check.html','tax-operation-guide.html','tax-support-print.html']
           BLOBS={
           'R117_DEMO_engine.js':'ffcf8c50d9675263ecaf7e80c3b4db450d7e57fa',
-          'R117_DEMO_index.html':'66c979db6d6011032384509f501026af018c996d',
-          'R117_DEMO_member.html':'01936d9bc4721f5af269c209e81033bb42490437',
-          'R117_DEMO_owner-ipad.html':'05b07ba4063c3415da52b8be5f1c7fba98a11ea4',
-          'R117_DEMO_owner.html':'7feadc4fdc3f1d46c0ab3a0858d450e2496a77fe',
+          'R117_DEMO_index.html':'aec06f2394471cacde943ef5fe352163920598b1',
+          'R117_DEMO_member.html':'9b13bd15cf6afb0793c720166f79f83f0044e65f',
+          'R117_DEMO_owner-ipad.html':'69128533ae2cadaabc668c73ee9901b72422cdb9',
+          'R117_DEMO_owner.html':'eab61990ea49e310931c6e87ae886f036826b141',
           'R117_DEMO_styles.css':'7030d8a7b42d08ae6b658e45e5ecf3811c47b6ac',
-          'R117_DEMO_system-check.html':'c387b0781210d153f0020cfc3c55cb7c7de97320',
-          'R117_DEMO_ui.js':'0a004785a3670bf6286e38f459a3ccf170c41679',
+          'R117_DEMO_system-check.html':'ff1526f0f8181073a57df26ec471d75d1e409831',
+          'R117_DEMO_ui.js':'640810e987dc9789f4e004909913be7d97a55f51',
           'index.html':'631e29a218585cb61ce7a199cf48b5d179f9da3a',
+          'tax-operation-guide.html':'af20d0ee53cc277262aaa5f964d09bb3ffecdb65',
+          'tax-support-data.js':'1d4f07d85f7a7ea2b6f669b4cab3018222dd550d',
+          'tax-support-docs.css':'08014d65b6171f1aa6e5831e1855de5639b696e8',
+          'tax-support-docs.js':'04c1faa23ecc7a6d5c7385f9dc42960de70d6c24',
+          'tax-support-entry.js':'3db735fea6d1d736ecc42682f64f461f4e7f79d8',
+          'tax-support-print.html':'70afa07b8ff7201420db40a88383140ae981eab3',
+          'tax-support-tour.js':'cfe54e5cd244e72caf9d431549062e217b4b90d8',
+          'tax-support.css':'0865d429dc383402db0df1edc262256f8fec2f15',
           }
           class P(HTMLParser):
            def __init__(self):super().__init__();self.tags=[]
@@ -94,7 +108,7 @@ jobs:
           shell=(ROOT/'R117_DEMO_index.html').read_text('utf8')
           engine=(ROOT/'R117_DEMO_engine.js').read_text('utf8')
           ui=(ROOT/'R117_DEMO_ui.js').read_text('utf8')
-          js=engine+ui
+          js=engine+ui+'\n'.join((ROOT/f).read_text('utf8') for f in ['tax-support-entry.js','tax-support-tour.js','tax-support-data.js','tax-support-docs.js'])
           check('public_pin_1234_in_landing','1234' in landing)
           check('synthetic_notice_in_landing','実際の予約' in landing and '架空' in landing)
           check('warn_real_personal_data','実際の個人情報' in landing)
@@ -215,8 +229,8 @@ jobs:
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           ## R142 release lock PASS — standalone synthetic demo only
-          - All nine published demo files match approved source Git blobs.
-          - 71 read-only static/CSP tests and 55 offline synthetic API tests passed (126 total).
+          - All pinned demo and R13C support source files match expected Git blobs.
+          - All read-only static/CSP tests and the original 55 offline synthetic API tests passed (see logs for exact totals).
           - No customer accounts, backend endpoints, LINE messages, production API, or secrets were accessed.
           - This does not prove production tenant deployment or replace browser E2E.
           - This workflow **never pushes branches, merges, deploys Workers, or runs SQL.**
