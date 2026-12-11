@@ -1,0 +1,135 @@
+name: DPRO TAX R13C isolated browser QA
+on:
+  push:
+    branches: [main, tax-r13c-qa]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated browser tools and Japanese fonts
+        run: |
+          python -m pip install playwright pymupdf
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Verify exact checked-out source in isolated Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "QA_SHA=$(git rev-parse HEAD)"
+          cat > "$RUNNER_TEMP/tax-r13c-browser.py" <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          import json,sys,os,threading,http.server,functools,fitz,math
+          ROOT=Path(os.environ['GITHUB_WORKSPACE']); D=ROOT; OUT=Path(os.environ['RUNNER_TEMP'])/'tax-r13c-evidence'; OUT.mkdir(exist_ok=True)
+          class Quiet(http.server.SimpleHTTPRequestHandler):
+           def log_message(self,*a):pass
+          server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(ROOT)));threading.Thread(target=server.serve_forever,daemon=True).start(); base=f'http://127.0.0.1:{server.server_port}/'
+          roles={'owner':'R117_DEMO_owner.html','ipad':'R117_DEMO_owner-ipad.html','member':'R117_DEMO_member.html','public':'R117_DEMO_index.html','check':'R117_DEMO_system-check.html'}
+          checks=[]; errors=[]; blocked=[]; writes=[]
+          def ck(name,v,extra=''):
+           checks.append({'name':name,'pass':bool(v),'detail':str(extra)});print(('PASS ' if v else 'FAIL ')+name+' '+str(extra),flush=True)
+          def route(r):
+           u=r.request.url
+           if r.request.method not in ('GET','HEAD'): writes.append((r.request.method,u));r.abort();return
+           if u.startswith(base):r.continue_();return
+           blocked.append(u);r.abort()
+          def init(ctx):
+           ctx.set_default_timeout(6000);ctx.route('**/*',route);ctx.on('page',lambda p:p.on('pageerror',lambda e: errors.append(str(e))))
+          def open_support(p):p.locator('#tax-support-entry').click();p.locator('#tax-support-dialog[open]').wait_for()
+          def geom(p):
+           return p.evaluate('''()=>{const a=document.querySelector('.tax-tour-target').getBoundingClientRect(), b=document.querySelector('#tax-tour-card').getBoundingClientRect();return {a:{x:a.x,y:a.y,w:a.width,h:a.height},b:{x:b.x,y:b.y,w:b.width,h:b.height},overlap:Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)),inside:b.left>=0&&b.top>=0&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1}}''')
+          with sync_playwright() as pw:
+           browser=pw.chromium.launch(headless=True,args=['--no-sandbox'])
+           for width,height in [(1440,900),(768,1024),(390,844),(320,568)]:
+            ctx=browser.new_context(viewport={'width':width,'height':height},has_touch=width<500,is_mobile=False);init(ctx);p=ctx.new_page()
+            for view in ['dashboard','clients','ipad','member','booking','inquiry','systemcheck']:
+             try:
+              role={'dashboard':'owner','clients':'owner','ipad':'ipad','member':'member','booking':'public','inquiry':'public','systemcheck':'check'}[view]
+              p.goto(base+roles[role]+'?demo=1'+('&view='+view if view in ('clients','inquiry') else ''));p.locator('#tax-support-entry').wait_for();
+              if view in ('dashboard','clients','ipad','systemcheck'):
+               p.fill('#pin','1234');p.locator('#auth-form button').click();p.locator('#auth-form').wait_for(state='detached')
+              ck(f'{width}/{view} unique sidebar last',p.locator('#tax-support-entry').count()==1 and p.locator('.layout>aside>:last-child').get_attribute('id')=='tax-support-entry' and p.locator('#main .tax-card').count()==0)
+              if view=='inquiry':p.fill('#inquiry-subject','架空の入力保持テスト')
+              open_support(p);cols=p.locator('.tax-support-grid').evaluate('(e)=>getComputedStyle(e).gridTemplateColumns.split(" ").length');ck(f'{width}/{view} modal three colors/layout',p.locator('#tax-support-dialog .tax-card').count()==3 and cols==(1 if width<=650 else 3))
+              if view=='dashboard':p.screenshot(path=str(OUT/f'popup-{width}.png'))
+              p.keyboard.press('Escape');ck(f'{width}/{view} escape focus',p.locator('#tax-support-dialog[open]').count()==0 and p.evaluate('document.activeElement.id')=='tax-support-entry')
+              if view=='inquiry':ck(f'{width}/{view} input retained',p.input_value('#inquiry-subject')=='架空の入力保持テスト')
+              if view in ('dashboard','ipad','member','booking','systemcheck'):
+               for link,doc in [('tax-guide-link','tax-operation-guide.html'),('tax-print-link','tax-support-print.html')]:
+                open_support(p)
+                with p.expect_popup() as info:p.locator('#'+link).click()
+                tab=info.value;tab.wait_for_load_state();tab.locator('#role-list').wait_for();ck(f'{width}/{view} {doc} separate tab and role',doc in tab.url and f'role={role}' in tab.url and p.locator('#tax-support-entry').count()==1);tab.locator('#doc-close').click();p.wait_for_timeout(100);ck(f'{width}/{view} {doc} close',tab.is_closed());
+                if not tab.is_closed():tab.close()
+              open_support(p);start_url=p.url;start_scroll=p.evaluate('scrollY');pages=len(ctx.pages);p.locator('#tax-tutorial-link').click();p.locator('#tax-tour-card').wait_for();ck(f'{width}/{view} same tab',len(ctx.pages)==pages and p.url==start_url)
+              n=0;fail=[]
+              while p.locator('#tax-tour-card').count() and n<12:
+               p.wait_for_timeout(50);g=geom(p);n+=1
+               if g['overlap']>0.01 or not g['inside']:fail.append((n,g))
+               if view=='dashboard' and n==2:p.screenshot(path=str(OUT/f'tour-{width}.png'))
+               p.locator('[data-tour-next]').click()
+              expected={'dashboard':6,'clients':4,'ipad':4,'member':4,'booking':6,'inquiry':6,'systemcheck':2}[view]
+              ck(f'{width}/{view} steps geometry',n==expected and not fail,{'steps':n,'issues':fail})
+              ck(f'{width}/{view} restore',p.url==start_url and abs(p.evaluate('scrollY')-start_scroll)<4 and p.locator('.tax-tour-target').count()==0,{'start':start_scroll,'end':p.evaluate('scrollY')})
+             except Exception as e:ck(f'{width}/{view} execution',False,str(e)[:600]);p.goto(base+'index.html')
+            # actual touch pointer events via Chrome DevTools touch input, and pointercancel
+            try:
+             p.goto(base+roles['public']+'?demo=1');open_support(p);p.locator('#tax-tutorial-link').click();p.locator('[data-tour-next]').click();p.wait_for_timeout(100);before=geom(p);h=p.locator('.tax-drag').bounding_box();x=h['x']+h['width']/2;y=h['y']+h['height']/2
+             a=before['a'];b=before['b'];candidates=[(0,dy) for dy in (28,-28,16,-16,40,-40)]+[(dx,0) for dx in (28,-28,16,-16)]
+             def valid_move(delta):
+              dx,dy=delta;xx=b['x']+dx;yy=b['y']+dy
+              return xx>=8 and yy>=8 and xx+b['w']<=width-8+0.5 and yy+b['h']<=height-8+0.5 and (xx+b['w']<=a['x']-6 or xx>=a['x']+a['w']+6 or yy+b['h']<=a['y']-6 or yy>=a['y']+a['h']+6)
+             dx,dy=next((d for d in candidates if valid_move(d)),(0,0));assert dx or dy,'no available safe drag movement'
+             if width<500:
+              cdp=ctx.new_cdp_session(p);cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y}]});cdp.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':x+dx,'y':y+dy}]});cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]});p.wait_for_timeout(100);after=geom(p);ck(f'{width}/CDP touch move safe',before['b']!=after['b'] and after['inside'] and after['overlap']==0,{'before':before['b'],'after':after['b']});cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':after['b']['x']+80,'y':after['b']['y']+22}]});cdp.send('Input.dispatchTouchEvent',{'type':'touchCancel','touchPoints':[]});ck(f'{width}/touch cancel still usable',p.locator('[data-tour-next]').is_enabled())
+             else:
+              p.mouse.move(x,y);p.mouse.down();p.mouse.move(x+dx,y+dy,steps=5);p.mouse.up();p.wait_for_timeout(50);after=geom(p);ck(f'{width}/mouse drag safe',after['inside'] and after['overlap']==0 and before['b']!=after['b'])
+             p.locator('[data-tour-close]').click();ck(f'{width}/close and replay',not p.locator('#tax-tour-card').count());open_support(p);p.locator('#tax-tutorial-link').click();p.locator('[data-tour-next]').click();p.locator('[data-tour-prev]').click();ck(f'{width}/back replay', '1 /' in p.locator('.tax-drag').inner_text());p.locator('#tax-tour-card [data-tour-close]').click()
+            except Exception as e:ck(f'{width}/drag',False,str(e)[:400])
+            try:
+             p.goto(base+roles['public']+'?demo=1');open_support(p);p.locator('#tax-tutorial-link').click();p.locator('#navigation [data-view="inquiry"]').click();ck(f'{width}/manual navigation closes tutorial',p.locator('#tax-tour-card').count()==0 and 'view=inquiry' in p.url)
+             p.goto(base+roles['owner']);ck(f'{width}/missing demo parameter blocks engine and support',p.locator('.blocked').count()==1 and p.locator('#tax-support-entry').count()==0)
+            except Exception as e:ck(f'{width}/manual route guard',False,str(e)[:300])
+            ctx.close()
+           # guide all topics + 10 print buttons/PDFs
+           ctx=browser.new_context(viewport={'width':1440,'height':900});init(ctx);ctx.add_init_script('window.print=()=>{window.__printCalls=(window.__printCalls||0)+1}');p=ctx.new_page()
+           for role in roles:
+            p.goto(base+'tax-operation-guide.html?role='+role);p.locator('#role-list').wait_for();n=p.locator('[data-topic]').count();seen=[]
+            for i in range(n):p.locator(f'[data-topic="{i}"]').click();seen.append(p.locator('#topic-detail h2').inner_text())
+            ck(f'{role} all guide topics',len(set(seen))==n and n>0,n)
+            for edition in ('quick','detail'):
+             p.goto(base+'tax-support-print.html?role='+role+'&edition='+edition);p.locator('#print-now').click();ck(f'{role}/{edition} print button',p.evaluate('window.__printCalls')==1)
+             pdf=OUT/f'{role}-{edition}.pdf';p.pdf(path=str(pdf),prefer_css_page_size=True,print_background=False);doc=fitz.open(pdf);texts=[pg.get_text() for pg in doc];pages=len(doc);a4=all(abs(pg.rect.width-595.28)<2 and abs(pg.rect.height-841.89)<2 for pg in doc);nonempty=all(len(t.strip())>40 for t in texts);ck(f'{role}/{edition} A4 PDF',a4 and nonempty and (pages==1 if edition=='quick' else True),pages)
+             # render every page, record textual bounds
+             for i,pg in enumerate(doc):
+              pg.get_pixmap(matrix=fitz.Matrix(1,1)).save(OUT/f'{role}-{edition}-{i+1}.png')
+             if edition=='detail':
+              topics=p.locator('.print-sheet .doc-topic h2').all_text_contents();normalized=''.join(''.join(texts).split());ck(f'{role}/detail all headings PDF',len(topics)==n and all(''.join(t.split()) in normalized for t in topics),len(topics))
+             doc.close()
+            p.set_viewport_size({'width':320,'height':568});p.goto(base+'tax-operation-guide.html?role='+role);p.locator('#topic-select').select_option(str(n-1));ck(f'{role} mobile topic',p.locator('#topic-detail h2').inner_text()==seen[-1]);p.set_viewport_size({'width':1440,'height':900})
+           ctx.close()
+           ck('demo network and write attempts',not blocked and not writes,{'blocked':blocked,'writes':writes});ck('demo page errors',not errors,errors)
+           browser.close()
+          (OUT/'qa-results.json').write_text(json.dumps({'checks':checks,'blocked':blocked,'writes':writes,'errors':errors},ensure_ascii=False,indent=2));print('TOTAL',sum(c['pass'] for c in checks),len(checks),flush=True)
+
+          if not all(c['pass'] for c in checks):sys.exit(1)
+          PY
+          python "$RUNNER_TEMP/tax-r13c-browser.py"
+      - name: Upload isolated QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tax-r13c-browser-evidence
+          path: ${{ runner.temp }}/tax-r13c-evidence
+          if-no-files-found: warn
