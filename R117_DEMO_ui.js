@@ -37,6 +37,7 @@ if(!permitted()){
  function rows(items,fn){return items.length?`<div class="rows">${items.map(fn).join('')}</div>`:'<div class="empty">現在表示する架空データはありません。</div>';}
  function banner(){return '<p class="warning">実際の氏名・電話番号・メールアドレス・税務資料は入力しないでください。保存・送信されません。画面を再読み込みすると初期状態に戻ります。</p>';}
  function render(){
+  window.DPRO_TAX_TOUR?.close();
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-current',b.dataset.view===state.view?'page':'false'));
   get('#login-state').textContent=state.auth?'管理デモログイン中':'体験モード';
   const root=get('#main');let html='';
@@ -81,10 +82,11 @@ if(!permitted()){
   // Same-origin, closed route map: no arbitrary URLs or API integrations.
   const view=a.dataset.view;
   if(!(view in ROUTES)||a.getAttribute('href')!==ROUTES[view])return;
-  e.preventDefault();history.pushState({r117:true},'',ROUTES[view]);
+  e.preventDefault();window.DPRO_TAX_TOUR?.close();history.pushState({r117:true},'',ROUTES[view]);
   state.view=view;message();render();
  });
  window.addEventListener('popstate',()=>{
+  window.DPRO_TAX_TOUR?.close();
   if(!permitted()){location.reload();return;}
   state.view=parseRoute();message();render();
  });
@@ -103,4 +105,12 @@ if(!permitted()){
   }catch(err){message(err.message||String(err),true)}render();
  });
  render();
+ if(window.DPRO_TAX_SUPPORT && window.DPRO_TAX_TOUR){
+  const begin=()=>window.DPRO_TAX_TOUR.start(state.view,state.auth);
+  window.DPRO_TAX_SUPPORT.mount({host:document.querySelector('.layout>aside'),current:()=>state.view,begin});
+  if(new URLSearchParams(location.search).get('support')==='1'){
+   const u=new URL(location.href);u.searchParams.delete('support');history.replaceState(history.state,'',u.pathname+u.search+u.hash);
+   begin();
+  }
+ }
 })();
