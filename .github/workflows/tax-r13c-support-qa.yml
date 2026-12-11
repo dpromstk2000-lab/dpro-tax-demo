@@ -1,7 +1,7 @@
 name: DPRO TAX R13C isolated browser QA
 on:
   push:
-    branches: [main, tax-r13c-qa]
+    branches: [main, tax-r13c-qa, tax-demo-full-qa]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -10,7 +10,7 @@ permissions:
 jobs:
   isolated-browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,11 +54,11 @@ jobs:
            browser=pw.chromium.launch(headless=True,args=['--no-sandbox'])
            for width,height in [(1440,900),(768,1024),(390,844),(320,568)]:
             ctx=browser.new_context(viewport={'width':width,'height':height},has_touch=width<500,is_mobile=False);init(ctx);p=ctx.new_page()
-            for view in ['dashboard','clients','ipad','member','booking','inquiry','systemcheck']:
+            for view in ['dashboard','clients','ipad','member','booking','inquiry','systemcheck','cases','documents','appointments','inquiries','tasks','staff','settings']:
              try:
-              role={'dashboard':'owner','clients':'owner','ipad':'ipad','member':'member','booking':'public','inquiry':'public','systemcheck':'check'}[view]
-              p.goto(base+roles[role]+'?demo=1'+('&view='+view if view in ('clients','inquiry') else ''));p.locator('#tax-support-entry').wait_for();
-              if view in ('dashboard','clients','ipad','systemcheck'):
+              role={'cases':'owner','documents':'owner','appointments':'owner','inquiries':'owner','tasks':'owner','staff':'owner','settings':'owner','dashboard':'owner','clients':'owner','ipad':'ipad','member':'member','booking':'public','inquiry':'public','systemcheck':'check'}[view]
+              p.goto(base+roles[role]+'?demo=1'+('&view='+view if view in ('clients','inquiry','cases','documents','appointments','inquiries','tasks','staff','settings') else ''));p.locator('#tax-support-entry').wait_for();
+              if view in ('dashboard','clients','ipad','systemcheck','cases','documents','appointments','inquiries','tasks','staff','settings'):
                p.fill('#pin','1234');p.locator('#auth-form button').click();p.locator('#auth-form').wait_for(state='detached')
               ck(f'{width}/{view} unique sidebar last',p.locator('#tax-support-entry').count()==1 and p.locator('.layout>aside>:last-child').get_attribute('id')=='tax-support-entry' and p.locator('#main .tax-card').count()==0)
               if view=='inquiry':p.fill('#inquiry-subject','架空の入力保持テスト')
@@ -79,7 +79,7 @@ jobs:
                if g['overlap']>0.01 or not g['inside']:fail.append((n,g))
                if view=='dashboard' and n==2:p.screenshot(path=str(OUT/f'tour-{width}.png'))
                p.locator('[data-tour-next]').click()
-              expected={'dashboard':6,'clients':4,'ipad':4,'member':4,'booking':6,'inquiry':6,'systemcheck':2}[view]
+              expected={'cases':3,'documents':3,'appointments':3,'inquiries':3,'tasks':3,'staff':3,'settings':3,'dashboard':6,'clients':4,'ipad':4,'member':4,'booking':6,'inquiry':6,'systemcheck':2}[view]
               ck(f'{width}/{view} steps geometry',n==expected and not fail,{'steps':n,'issues':fail})
               ck(f'{width}/{view} restore',p.url==start_url and abs(p.evaluate('scrollY')-start_scroll)<4 and p.locator('.tax-tour-target').count()==0,{'start':start_scroll,'end':p.evaluate('scrollY')})
              except Exception as e:ck(f'{width}/{view} execution',False,str(e)[:600]);p.goto(base+'index.html')
@@ -102,6 +102,22 @@ jobs:
              p.goto(base+roles['owner']);ck(f'{width}/missing demo parameter blocks engine and support',p.locator('.blocked').count()==1 and p.locator('#tax-support-entry').count()==0)
             except Exception as e:ck(f'{width}/manual route guard',False,str(e)[:300])
             ctx.close()
+           # Expanded admin operation roundtrip: in-tab settings / staff / business flows.
+           for width,height in [(1440,900),(390,844)]:
+            ctx=browser.new_context(viewport={'width':width,'height':height});init(ctx);p=ctx.new_page()
+            try:
+             p.goto(base+roles['owner']+'?demo=1&view=settings');p.fill('#pin','1234');p.locator('#auth-form button').click();p.locator('#manage-profile').wait_for()
+             p.select_option('#manage-office',label='サンプル会計事務所Ｂ（架空）');p.fill('#manage-days','30');p.locator('#manage-profile button').click();ck(f'{width}/office saved',p.input_value('#manage-days')=='30' and '保存しました' in p.locator('.msg').inner_text());p.screenshot(path=str(OUT/f'office-{width}.png'))
+             p.locator('#navigation [data-view="dashboard"]').click();ck(f'{width}/office dashboard reflected',p.locator('#demo-office-name').inner_text()=='サンプル会計事務所Ｂ（架空）')
+             p.locator('#navigation [data-view="staff"]').click();p.select_option('#manage-staff-role','reviewer');p.locator('#manage-staff button').click();ck(f'{width}/staff added',p.locator('#main .item').count()==2);p.locator('#main .item').last.locator('button').click();ck(f'{width}/staff inactive','無効' in p.locator('#main .item').last.locator('.help').inner_text())
+             for view,form in [('cases','manage-case'),('documents','manage-document'),('tasks','manage-task')]:
+              p.locator(f'#navigation [data-view="{view}"]').click();old=p.locator('#main .item').count();p.locator('#'+form+' button').click();ck(f'{width}/{view} add',p.locator('#main .item').count()==old+1);p.locator('#main .item').last.locator('button').filter(has_text='完了' if view!='documents' else '確認済み').click();ck(f'{width}/{view} complete','完了' in p.locator('#main .item').last.locator('.help').inner_text())
+             p.locator('#navigation [data-view="appointments"]').click();p.locator('#main .item').first.locator('button').filter(has_text='確定').click();ck(f'{width}/appointment confirm','確定' in p.locator('#main .item').first.locator('.help').inner_text())
+             p.locator('#navigation [data-view="inquiries"]').click();p.locator('#main .item').first.locator('button').filter(has_text='解決').click();ck(f'{width}/inquiry resolved','解決済み' in p.locator('#main .item').first.locator('.help').inner_text())
+             p.locator('#navigation [data-view="settings"]').click();p.locator('[data-manage-kind="service"]').first.click();p.locator('#navigation [data-view="booking"]').click();ck(f'{width}/booking hidden menu',p.locator('#booking-purpose option').count()==2)
+             p.reload();p.locator('#navigation [data-view="settings"]').click();p.fill('#pin','1234');p.locator('#auth-form button').click();ck(f'{width}/reset tab settings',p.input_value('#manage-days')=='90')
+            except Exception as e:ck(f'{width}/expanded operations',False,str(e)[:500])
+            finally:ctx.close()
            # guide all topics + 10 print buttons/PDFs
            ctx=browser.new_context(viewport={'width':1440,'height':900});init(ctx);ctx.add_init_script('window.print=()=>{window.__printCalls=(window.__printCalls||0)+1}');p=ctx.new_page()
            for role in roles:

@@ -2,7 +2,7 @@ name: DPRO TAX R142 Synthetic Demo Continuous Release Lock QA
 
 on:
   push:
-    branches: [main, tax-r13c-qa]
+    branches: [main, tax-r13c-qa, tax-demo-full-qa]
     paths:
       - 'R117_DEMO_*'
       - 'index.html'
@@ -65,22 +65,22 @@ jobs:
           ROOT=Path(sys.argv[1] if len(sys.argv)>1 else '.')
           FILES=['index.html','R117_DEMO_index.html','R117_DEMO_owner.html','R117_DEMO_member.html','R117_DEMO_owner-ipad.html','R117_DEMO_system-check.html','tax-operation-guide.html','tax-support-print.html']
           BLOBS={
-          'R117_DEMO_engine.js':'ffcf8c50d9675263ecaf7e80c3b4db450d7e57fa',
-          'R117_DEMO_index.html':'aec06f2394471cacde943ef5fe352163920598b1',
-          'R117_DEMO_member.html':'9b13bd15cf6afb0793c720166f79f83f0044e65f',
-          'R117_DEMO_owner-ipad.html':'69128533ae2cadaabc668c73ee9901b72422cdb9',
-          'R117_DEMO_owner.html':'eab61990ea49e310931c6e87ae886f036826b141',
-          'R117_DEMO_styles.css':'7030d8a7b42d08ae6b658e45e5ecf3811c47b6ac',
-          'R117_DEMO_system-check.html':'ff1526f0f8181073a57df26ec471d75d1e409831',
-          'R117_DEMO_ui.js':'640810e987dc9789f4e004909913be7d97a55f51',
+          'R117_DEMO_engine.js':'5ce37f7013ebebd851f3a0a1c126d14485cd2b65',
+          'R117_DEMO_index.html':'8bca2bf1bc278722129b32c60722c9b38f45a284',
+          'R117_DEMO_member.html':'defe892c0894c4015a29b890825687f4edeaf383',
+          'R117_DEMO_owner-ipad.html':'6ea0d2939423b320e499985a8482b464fc2a47e6',
+          'R117_DEMO_owner.html':'dbea21c4e872580afc2754843201d15a6932075a',
+          'R117_DEMO_styles.css':'89d5d9210a9cfceb9862100f14b21d78e2c7d011',
+          'R117_DEMO_system-check.html':'673b483bfdb7f2fba0c9ecb6ee129b19aecc895c',
+          'R117_DEMO_ui.js':'227f47d151b4627b118f47b640fe0940d8cfac53',
           'index.html':'631e29a218585cb61ce7a199cf48b5d179f9da3a',
           'tax-operation-guide.html':'af20d0ee53cc277262aaa5f964d09bb3ffecdb65',
-          'tax-support-data.js':'1d4f07d85f7a7ea2b6f669b4cab3018222dd550d',
+          'tax-support-data.js':'119803e7f2c0fd300e217271da26d6c5670588fa',
           'tax-support-docs.css':'08014d65b6171f1aa6e5831e1855de5639b696e8',
           'tax-support-docs.js':'04c1faa23ecc7a6d5c7385f9dc42960de70d6c24',
-          'tax-support-entry.js':'3db735fea6d1d736ecc42682f64f461f4e7f79d8',
+          'tax-support-entry.js':'81816f01a168bd70c1f9a9643e2bc7b3b0dce9db',
           'tax-support-print.html':'70afa07b8ff7201420db40a88383140ae981eab3',
-          'tax-support-tour.js':'cfe54e5cd244e72caf9d431549062e217b4b90d8',
+          'tax-support-tour.js':'e5102bed5982ea6a8b1299faf5cbb9564d402318',
           'tax-support.css':'0865d429dc383402db0df1edc262256f8fec2f15',
           }
           class P(HTMLParser):
@@ -129,7 +129,7 @@ jobs:
           PY
           python3 "$RUNNER_TEMP/r142_static.py" "$GITHUB_WORKSPACE"
 
-      - name: R142 55 synthetic-only booking and authorization regression tests
+      - name: R142 original 55 plus expanded demo management and authorization tests
         shell: bash
         run: |
           set -euo pipefail
@@ -145,8 +145,8 @@ jobs:
           const enginePath = process.argv[2] || path.join(__dirname,'R117_DEMO_engine.js');
           const code = fs.readFileSync(enginePath,'utf8');
           const sha = crypto.createHash('sha1').update(`blob ${Buffer.byteLength(code)}\0`).update(code).digest('hex');
-          const EXPECTED_SHA='ffcf8c50d9675263ecaf7e80c3b4db450d7e57fa';
-          assert.equal(sha,EXPECTED_SHA,'Only the published R133/R136 demo engine is accepted');
+          const EXPECTED_SHA='5ce37f7013ebebd851f3a0a1c126d14485cd2b65';
+          assert.equal(sha,EXPECTED_SHA,'Only the reviewed expanded synthetic demo engine is accepted');
           for(const forbidden of [/\bfetch\s*\(/, /\bXMLHttpRequest\b/, /\bWebSocket\b/, /\blocalStorage\b/, /\bsessionStorage\b/, /\bdocument\.cookie\b/])assert.equal(forbidden.test(code),false,`Forbidden browser I/O: ${forbidden}`);
           const context={URL,URLSearchParams,Date,Intl,Map,Set,console};
           vm.runInNewContext(code,context,{filename:'published-demo-engine.js',timeout:10000});
@@ -218,6 +218,43 @@ jobs:
           ok('only two accepted writes audited',()=>assert.equal(S.audit().length,2));
           ok('independent session starts without written records',()=>{const x=make();assert.equal(x.audit().length,0);assert.equal(x.request('/api/admin/appointments',{adminKey:'1234'}).appointments.length,1);});
           ok('snapshots are detached copies',()=>{const c=S.snapshot();c.clients[0].legal_name='changed';assert.notEqual(S.snapshot().clients[0].legal_name,'changed');});
+          // Expanded demo: isolated sessions, closed allowlist, no external dependencies.
+          const T=make('2026-10-11T12:30:00+09:00');
+          const ta=(p,body,method='PATCH')=>T.request('/api/demo/manage/'+p,{adminKey:'1234',method,body});
+          const read=p=>T.request(p,{adminKey:'1234'});
+          const settings=()=>read('/api/admin/settings');
+          const ts=(date)=>read('/api/demo/slots?date='+date).slots;
+          reject('new settings requires code',()=>T.request('/api/demo/manage/profile',{method:'PATCH',body:{office_name:'DPRO TAX 体験デモ事務所',booking_open_days:30}}),'DEMO_ADMIN_KEY_REQUIRED');
+          reject('production-style profile PATCH still blocked',()=>T.request('/api/admin/settings',{method:'PATCH',adminKey:'1234',body:{office_name:'x'}}),'DEMO_SIDE_EFFECT_BLOCKED');
+          reject('profile arbitrary name denied',()=>ta('profile',{office_name:'actual company',booking_open_days:10}),'INVALID_DEMO_SETTING');
+          reject('profile unknown field denied',()=>ta('profile',{office_name:'DPRO TAX 体験デモ事務所',booking_open_days:30,phone:'123'}),'DEMO_SIDE_EFFECT_BLOCKED');
+          reject('profile invalid period denied',()=>ta('profile',{office_name:'DPRO TAX 体験デモ事務所',booking_open_days:366}),'INVALID_DEMO_SETTING');
+          ok('fictional office and period save and dashboard reflect',()=>{ta('profile',{office_name:'サンプル会計事務所Ｂ（架空）',booking_open_days:10});assert.equal(settings().office.office_name,'サンプル会計事務所Ｂ（架空）');assert.equal(settings().office.booking_open_days,10);assert.equal(read('/api/admin/dashboard').office.office_name,settings().office.office_name);assert.equal(read('/api/public/office').office.phone,'000-0000-0001');});
+          ok('booking period respected',()=>assert(read('/api/demo/dates').dates.every(d=>d<'2026-10-21')));
+          reject('hours non-half hour denied',()=>ta('hours',{weekday:2,active:true,open:'09:15',close:'17:00'}),'INVALID_DEMO_SETTING');
+          reject('hours reversed denied',()=>ta('hours',{weekday:2,active:true,open:'17:00',close:'09:00'}),'INVALID_DEMO_SETTING');
+          reject('weekend opening denied',()=>ta('hours',{weekday:6,active:true,open:'09:00',close:'17:00'}),'INVALID_DEMO_SETTING');
+          ok('weekday hours restrict booking',()=>{ta('hours',{weekday:2,active:true,open:'13:00',close:'15:00'});assert(ts('2026-10-13').length>0);assert(ts('2026-10-13').every(s=>s.time>='13:00'&&s.time<'15:00'));});
+          reject('past closed date denied',()=>ta('closed',{date:'2026-10-10',type:'closed'},'POST'),'INVALID_DEMO_SETTING');
+          reject('invalid calendar date denied',()=>ta('closed',{date:'2026-11-31',type:'closed'},'POST'),'INVALID_DEMO_SETTING');
+          ok('closed date excludes booking',()=>{ta('closed',{date:'2026-10-13',type:'closed'},'POST');assert.equal(ts('2026-10-13').length,0);assert(!read('/api/demo/dates').dates.includes('2026-10-13'));});
+          ok('special hours replace weekday hours',()=>{ta('closed',{date:'2026-10-13',type:'special',open:'15:00',close:'16:00'},'POST');assert.deepEqual(Array.from(ts('2026-10-13'),s=>s.time),['15:00','15:30']);});
+          ok('remove special restores regular hours',()=>{ta('closed',{date:'2026-10-13',type:'remove'},'POST');assert(ts('2026-10-13').every(s=>s.time>='13:00'&&s.time<'15:00'));});
+          ok('service publication reflected',()=>{ta('service',{service_name:'税務相談（架空）',is_public:false});assert.equal(read('/api/public/office').services.find(s=>s.service_name==='税務相談（架空）').is_public,false);});
+          reject('hidden service booking denied',()=>T.request('/api/demo/booking',{method:'POST',body:{date:'2026-10-13',time:'13:00',purpose:'税務相談（架空）'}}),'PURPOSE_REQUIRED');
+          ok('valid staff registration and deactivation',()=>{ta('staff',{display_name:'サンプル職員Ｂ（架空）',role:'reviewer'},'POST');const v=read('/api/admin/staff').staff.find(x=>x.display_name==='サンプル職員Ｂ（架空）');assert.equal(v.role,'reviewer');ta('staff',{id:v.id,is_active:false});assert.equal(read('/api/admin/staff').staff.find(x=>x.id===v.id).is_active,false);});
+          reject('staff duplicate denied',()=>ta('staff',{display_name:'サンプル職員Ｂ（架空）',role:'staff'},'POST'),'INVALID_DEMO_SETTING');
+          reject('staff real name denied',()=>ta('staff',{display_name:'actual user',role:'staff'},'POST'),'INVALID_DEMO_SETTING');
+          reject('staff secrets rejected',()=>ta('staff',{display_name:'サンプル職員Ｃ（架空）',role:'staff',password:'x'},'POST'),'REAL_DATA_PROHIBITED');
+          ok('document request and simulated review reflect',()=>{ta('document',{client_id:T.snapshot().clients[0].id,title:'架空の決算資料（見本）'},'POST');const d=read('/api/admin/document-requests').document_requests.find(x=>x.title==='架空の決算資料（見本）');ta('document',{id:d.id,status:'completed'});assert.equal(read('/api/admin/document-requests').document_requests.find(x=>x.id===d.id).status,'completed');});
+          reject('unknown document client denied',()=>ta('document',{client_id:'other',title:'架空の決算資料（見本）'},'POST'),'RECORD_NOT_FOUND');
+          reject('unknown demo management route denied',()=>ta('unsafe',{}),'DEMO_SIDE_EFFECT_BLOCKED');
+          ok('new session resets settings and staff',()=>{const U=make();assert.equal(U.snapshot().office.booking_open_days,90);assert.equal(U.snapshot().staff.length,1);assert.equal(U.snapshot().closed_dates.length,0);});
+          ok('special hours open otherwise disabled weekday',()=>{ta('hours',{weekday:2,active:false,open:'09:00',close:'17:00'});assert.equal(ts('2026-10-13').length,0);ta('closed',{date:'2026-10-13',type:'special',open:'15:00',close:'16:00'},'POST');assert.equal(ts('2026-10-13').length,2);});
+          ok('case create, completion and dashboard reflect',()=>{const r=T.request('/api/admin/cases',{method:'POST',adminKey:'1234',body:{title:'確定申告（架空）',client_id:T.snapshot().clients[0].id,case_type:'other',priority:'normal'}}).case;T.request('/api/admin/cases/'+r.id,{method:'PATCH',adminKey:'1234',body:{status:'completed',progress_percent:100}});const c=T.snapshot().cases.find(x=>x.id===r.id);assert.equal(c.status,'completed');assert.equal(c.progress_percent,100);});
+          ok('task create and complete',()=>{const r=T.request('/api/admin/tasks',{method:'POST',adminKey:'1234',body:{title:'月次確認（架空）',client_id:T.snapshot().clients[0].id,due_at:'2026-10-20',priority:'normal'}}).task;T.request('/api/admin/tasks/'+r.id,{method:'PATCH',adminKey:'1234',body:{status:'completed'}});assert.equal(T.snapshot().tasks.find(x=>x.id===r.id).status,'completed');});
+          ok('appointment confirm and cancel',()=>{const id=T.snapshot().appointments[0].id;for(const status of ['confirmed','cancelled']){T.request('/api/admin/appointments/'+id,{method:'PATCH',adminKey:'1234',body:{status}});assert.equal(T.snapshot().appointments.find(x=>x.id===id).status,status);}});
+          ok('inquiry resolution',()=>{const id=T.snapshot().inquiries[0].id;T.request('/api/admin/inquiries/'+id,{method:'PATCH',adminKey:'1234',body:{status:'resolved'}});assert.equal(T.snapshot().inquiries.find(x=>x.id===id).status,'resolved');});
           console.log(`R141_SUMMARY ${passed} tests; source Git blob ${sha}; exit=${process.exitCode||0}`);
           if(process.exitCode)process.exit(1);
           NODE
@@ -230,7 +267,7 @@ jobs:
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           ## R142 release lock PASS — standalone synthetic demo only
           - All pinned demo and R13C support source files match expected Git blobs.
-          - All read-only static/CSP tests and the original 55 offline synthetic API tests passed (see logs for exact totals).
+          - All read-only static/CSP tests and the original 55 and expanded offline synthetic API tests passed (see logs for exact totals).
           - No customer accounts, backend endpoints, LINE messages, production API, or secrets were accessed.
           - This does not prove production tenant deployment or replace browser E2E.
           - This workflow **never pushes branches, merges, deploys Workers, or runs SQL.**
