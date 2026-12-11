@@ -2,3 +2,6 @@
 
 nav a{display:block;width:100%;text-decoration:none;text-align:left;background:transparent;color:#24415c;padding:13px 15px;border-radius:12px;font-weight:700;min-height:46px}nav a[aria-current=page]{background:#ddf1ed;color:#0a665b}nav a:focus-visible{outline:3px solid #0c947e} .blocked{max-width:700px;margin:10vh auto}
 @media(max-width:860px){nav{flex-wrap:wrap;overflow-x:visible}nav a{flex:0 1 auto;width:auto;white-space:normal;min-width:0;padding:10px 12px;font-size:14px}}
+
+/* Expanded management demo: responsive local-only panels */
+.manage-actions{display:flex;gap:8px;flex-wrap:wrap}.manage-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.manage-hours{border-bottom:1px solid #dfe7ef;padding:12px 0}.manage-hours h3{margin:0 0 8px;font-size:16px}.manage-hours:last-child{border:0}.layout aside{min-width:0} @media(max-width:440px){.manage-fields{grid-template-columns:1fr}.manage-actions .btn{padding:9px 12px}.panel{padding:14px}}

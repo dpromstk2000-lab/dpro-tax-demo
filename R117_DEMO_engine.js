@@ -62,6 +62,17 @@
   function fail(status,code,message){const e=new Error(message);e.status=status;e.code=code;throw e;}
   function createDemoSession(opts={}){
     const store=clone(FAKE);let serial=0;
+    // R13C DEMO extension: fixed fictional values; never connect to production.
+    const profiles=['DPRO TAX 体験デモ事務所','サンプル会計事務所Ｂ（架空）'];
+    const serviceNames=['税務相談（架空）','経理の相談（架空）','事業承継の相談（架空）'];
+    store.office.address='架空市サンプル町';store.office.phone='000-0000-0000';store.office.email='demo@example.invalid';
+    store.business_hours=Array.from({length:7},(_,weekday)=>({weekday,active:weekday>=1&&weekday<=5,open:'09:00',close:'17:00'}));
+    store.closed_dates=[];
+    store.services=serviceNames.map((service_name,i)=>({id:'90000000-9000-4000-8000-'+String(i+1).padStart(12,'0'),service_name,duration_minutes:30,is_public:true,channel_options:['online','phone','in_person']}));
+    const settings=()=>({ok:true,office:clone(store.office),business_hours:clone(store.business_hours),closed_dates:clone(store.closed_dates),services:clone(store.services)});
+    const halfHour=t=>typeof t==='string'&&/^(?:[01]\d|2[0-3]):(?:00|30)$/.test(t);
+    const sampleStaff=['サンプル担当','サンプル職員Ｂ（架空）','サンプル職員Ｃ（架空）'];
+
     // R133: keep the sample booking in an actual upcoming weekday 30-minute slot.
     // No fixed midnight/new-year fixture; this is still synthetic in-memory data only.
     const displayDate = date => new Intl.DateTimeFormat('en-CA',
@@ -195,7 +206,8 @@
             const day=new Date(base+9*3600000), week=day.getUTCDay();
             if(week===0||week===6)continue;
             const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(base));
-            if(demoClosedDate(date))continue;
+            const exception=store.closed_dates.find(x=>x.date===date);
+            if(demoClosedDate(date)||exception?.type==='closed'||(!store.business_hours[week].active&&exception?.type!=='special'))continue;
             out.push(date);
           }
           return out;
@@ -203,8 +215,11 @@
         const slotList=(date)=>{
           if(!businessDays().includes(date))return [];
           const slots=[];
-          for(let h=9;h<17;h++)for(let m=0;m<60;m+=30){
+          const week=new Date(date+'T00:00:00Z').getUTCDay();
+          const hours=store.closed_dates.find(x=>x.date===date&&x.type==='special')||store.business_hours[week];
+          for(let h=0;h<24;h++)for(let m=0;m<60;m+=30){
             const hh=String(h).padStart(2,'0'),mm=String(m).padStart(2,'0');
+            if(`${hh}:${mm}`<hours.open||`${hh}:${mm}`>=hours.close)continue;
             const ts=Date.parse(`${date}T${hh}:${mm}:00+09:00`);
             if(ts<=now().getTime())continue;
             if(store.appointments.some(a=>a.requested_start_at&&Date.parse(a.requested_start_at)===ts&&a.status!=='cancelled'))continue;
@@ -212,6 +227,44 @@
           }
           return slots;
         };
+        // Explicit, authenticated, closed demo-only operations. Existing admin settings writes remain denied.
+        if(pathname.startsWith('/api/demo/manage/')){
+          if(options.adminKey!=='1234')fail(401,'DEMO_ADMIN_KEY_REQUIRED','体験コードが必要です');
+          if(method!=='PATCH'&&method!=='POST')return locked();
+          const b=clean(options.body||{});
+          const only=keys=>{if(Object.keys(b).some(k=>!keys.includes(k)))return locked();};
+          const invalid=()=>fail(400,'INVALID_DEMO_SETTING','架空の選択肢または日時を確認してください');
+          if(pathname==='/api/demo/manage/profile'&&method==='PATCH'){
+            only(['office_name','booking_open_days']);const days=Number(b.booking_open_days);
+            if(!profiles.includes(b.office_name)||!Number.isInteger(days)||days<1||days>365)invalid();
+            store.office.office_name=b.office_name;store.office.booking_open_days=days;
+            const variant=profiles.indexOf(b.office_name);store.office.address=variant?'架空市サンプル町２':'架空市サンプル町';store.office.phone=variant?'000-0000-0001':'000-0000-0000';store.office.email=variant?'demo-b@example.invalid':'demo@example.invalid';
+          }else if(pathname==='/api/demo/manage/hours'&&method==='PATCH'){
+            only(['weekday','active','open','close']);const day=Number(b.weekday);
+            if(!Number.isInteger(day)||day<1||day>5||typeof b.active!=='boolean'||!halfHour(b.open)||!halfHour(b.close)||b.open>=b.close)invalid();
+            store.business_hours[day]={weekday:day,active:b.active,open:b.open,close:b.close};
+          }else if(pathname==='/api/demo/manage/closed'&&method==='POST'){
+            only(['date','type','open','close']);const date=String(b.date||'');const ts=Date.parse(date+'T00:00:00Z');
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(ts)||new Date(ts).toISOString().slice(0,10)!==date||date<jstToday()||!['closed','special','remove'].includes(b.type))invalid();
+            if(b.type==='special'&&(!halfHour(b.open)||!halfHour(b.close)||b.open>=b.close))invalid();
+            store.closed_dates=store.closed_dates.filter(x=>x.date!==date);
+            if(b.type!=='remove')store.closed_dates.push({date,type:b.type,open:b.open||'',close:b.close||''});
+          }else if(pathname==='/api/demo/manage/service'&&method==='PATCH'){
+            only(['service_name','is_public']);const svc=store.services.find(x=>x.service_name===b.service_name);
+            if(!svc||typeof b.is_public!=='boolean'||(!b.is_public&&store.services.filter(x=>x.is_public).length===1&&svc.is_public))invalid();svc.is_public=b.is_public;
+          }else if(pathname==='/api/demo/manage/staff'&&method==='POST'){
+            only(['display_name','role']);if(!sampleStaff.slice(1).includes(b.display_name)||!['staff','reviewer','manager','owner'].includes(b.role)||store.staff.some(x=>x.display_name===b.display_name))invalid();
+            store.staff.push({id:autoId(),office_id:OFFICE_ID,staff_code:'TAX-ST-DEMO-'+serial,display_name:b.display_name,role:b.role,is_active:true});
+          }else if(pathname==='/api/demo/manage/staff'&&method==='PATCH'){
+            only(['id','is_active']);if(typeof b.is_active!=='boolean')invalid();one('staff',b.id).is_active=b.is_active;
+          }else if(pathname==='/api/demo/manage/document'&&method==='POST'){
+            only(['client_id','title']);if(!['架空の決算資料（見本）','架空の申告資料（見本）'].includes(b.title))invalid();one('clients',b.client_id);
+            store.document_requests.push({id:autoId(),office_id:OFFICE_ID,client_id:b.client_id,title:b.title,request_code:'REQ-DEMO-'+serial,status:'not_notified',is_demo:true,is_visible_to_client:false,items:[]});
+          }else if(pathname==='/api/demo/manage/document'&&method==='PATCH'){
+            only(['id','status']);if(!['not_notified','completed','cancelled'].includes(b.status))invalid();one('document_requests',b.id).status=b.status;
+          }else return locked();
+          audit.push({type:'demo_manage',method,path:pathname});return {ok:true};
+        }
         if(method==='GET'&&pathname==='/api/demo/dates')return {ok:true,dates:businessDays()};
         if(method==='GET'&&pathname==='/api/demo/slots')return {ok:true,slots:slotList(url.searchParams.get('date')||'')};
         if(method==='GET'&&pathname==='/api/demo/member-preview'){
@@ -226,6 +279,7 @@
           if(input.client_id||input.line_user_id||input.phone||input.email||input.office_id)fail(403,'DEMO_PERSONAL_DATA_FORBIDDEN','デモでは連絡先や識別情報を受け取りません');
           const label=String(input.purpose||'架空の相談').trim().slice(0,80);
           if(!label)fail(400,'PURPOSE_REQUIRED','相談種別を選択してください');
+          if(store.services.some(x=>x.service_name===label&&!x.is_public))fail(400,'PURPOSE_REQUIRED','非公開の面談メニューです');
           const item={id:autoId(),office_id:OFFICE_ID,is_demo:true,appointment_code:`RES-DEMO-${String(serial).padStart(3,'0')}`,requester_name:'架空の予約者',requested_start_at:`${date}T${time}:00+09:00`,duration_minutes:30,appointment_channel:'online',purpose:label,status:'requested'};
           store.appointments.push(item);audit.push({type:'appointments',method,id:item.id});
           return {ok:true,appointment:clone(item),notice:'ブラウザー内でのみ反映しました。実際の予約ではありません。'};
@@ -264,7 +318,7 @@
         return {ok:true,office:{id:OFFICE_ID,office_code:OFFICE_CODE,office_name:store.office.office_name},counts:{clients:store.clients.length,cases:store.cases.length,tasks:store.tasks.length},urgent_cases:clone(store.cases.filter(c=>['high','urgent'].includes(c.priority))),due_tasks:clone(store.tasks.filter(t=>!['completed','cancelled'].includes(t.status))),documents_to_review:[],active_appointments:clone(store.appointments),open_inquiries:clone(store.inquiries.filter(x=>!['resolved','closed'].includes(x.status))),ipad_actions:{appointment_status_update:true,document_secure_view:false,document_review_start:false,inquiry_status_update:true,task_complete:true,document_final_approval_on_pc:false},generated_at:new Date().toISOString()};
       }
       if(method==='GET'&&pathname==='/api/admin/system-check')return {ok:true,mode:'local_synthetic_demo',database:{ok:false,synthetic:true},storage:{ok:false,disabled_for_demo:true},checks:{no_network:true,no_storage:true,no_line:true,session_isolated:true}};
-      if(method==='GET'&&pathname==='/api/admin/settings')return {ok:true,office:clone(store.office),business_hours:[],closed_dates:[],services:clone(store.services)};
+      if(method==='GET'&&pathname==='/api/admin/settings')return settings();
       if(method==='GET'&&pathname==='/api/admin/staff')return {ok:true,staff:clone(store.staff)};
       if(method==='GET'&&pathname==='/api/admin/documents')return {ok:true,documents:[]};
       if(method==='GET'&&pathname==='/api/admin/contacts')return {ok:true,contacts:[]};

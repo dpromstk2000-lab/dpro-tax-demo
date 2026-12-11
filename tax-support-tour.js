@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const nav=v=>`#navigation [data-view="${v}"]`;
-const steps={
+const steps={cases:[["#main h1", "案件・申告進捗", "架空データ専用の業務画面です。"], ["#main .panel:first-of-type h2", "一覧・設定", "現在の状態を確認します。"], ["#main .panel:first-of-type .item b", "操作対象", "対象を確認してください。チュートリアルは変更を行いません。"]],documents:[["#main h1", "資料依頼・提出確認", "架空データ専用の業務画面です。"], ["#main .panel:first-of-type h2", "一覧・設定", "現在の状態を確認します。"], ["#main .panel:first-of-type .item b", "操作対象", "対象を確認してください。チュートリアルは変更を行いません。"]],appointments:[["#main h1", "面談予約・電話受付", "架空データ専用の業務画面です。"], ["#main .panel:first-of-type h2", "一覧・設定", "現在の状態を確認します。"], ["#main .panel:first-of-type .item b", "操作対象", "対象を確認してください。チュートリアルは変更を行いません。"]],inquiries:[["#main h1", "相談・問い合わせ", "架空データ専用の業務画面です。"], ["#main .panel:first-of-type h2", "一覧・設定", "現在の状態を確認します。"], ["#main .panel:first-of-type .item b", "操作対象", "対象を確認してください。チュートリアルは変更を行いません。"]],tasks:[["#main h1", "タスク・期限", "架空データ専用の業務画面です。"], ["#main .panel:first-of-type h2", "一覧・設定", "現在の状態を確認します。"], ["#main .panel:first-of-type .item b", "操作対象", "対象を確認してください。チュートリアルは変更を行いません。"]],staff:[["#main h1", "職員管理", "架空データ専用の業務画面です。"], ["#main .panel:first-of-type h2", "一覧・設定", "現在の状態を確認します。"], ["#main .panel:first-of-type .item b", "操作対象", "対象を確認してください。チュートリアルは変更を行いません。"]],settings:[["#main h1", "事務所・予約設定", "架空データ専用の業務画面です。"], ["#main .panel:first-of-type h2", "一覧・設定", "現在の状態を確認します。"], ["#main .panel:first-of-type form button", "操作対象", "対象を確認してください。チュートリアルは変更を行いません。"]],
  dashboard:[['#main h1','管理ダッシュボード','架空の事務所の状況を確認します。'],['#count-clients','顧問先件数','登録した架空顧問先の件数を確認します。'],['#main .cols .panel:first-child h2','案件一覧','進行中の案件を確認します。'],['#main .cols .panel:last-child h2','今日のタスク','対応するタスクを確認します。'],[nav('clients'),'顧問先','ここから架空顧問先の登録画面へ移動できます。終了してから選択してください。'],[nav('systemcheck'),'システム確認','独立DEMOの隔離条件を表示します。実APIの確認ではありません。']],
  clients:[['#main h1','顧問先管理','架空の顧問先を一覧で確認します。'],['#main .cols .panel:first-child h2','顧問先一覧','架空の会社名と顧問先コードが表示されます。'],['#client-name','サンプル事務所名','実名を入力せず架空の名前を利用します。'],['#client-form button[type=submit]','架空の顧問先を登録','押すとこのタブ内だけに登録されます。案内は登録しません。']],
  ipad:[['#main h1','iPad 現場操作','架空の業務を確認します。'],['#main .cols .panel:first-child h2','タスク確認・完了','状態を確認します。'],['#main [data-task-id]','完了','未完了タスクを手動で完了できます。案内では変更しません。'],['#main .cols .panel:last-child h2','予約・問い合わせの確認','件数のみ確認できます。実LINE送信や最終承認はできません。']],
@@ -10,7 +10,7 @@ const steps={
  inquiry:[['#main h1','お問い合わせ','架空の相談を体験します。'],['#inquiry-type','相談区分','架空の相談に合う区分を選びます。'],['#inquiry-subject','件名','架空の件名を確認します。'],['#inquiry-body','問い合わせ内容（架空）','実際の個人情報や税務資料は入力しません。'],['#inquiry-form button[type=submit]','架空のお問い合わせを登録','手動登録はタブ内限定。案内は送信を実行しません。'],['#main .cols .panel:last-child h2','このタブの問い合わせ履歴','登録後の履歴を確認する場所です。']],
  systemcheck:[['#main h1','システム確認','架空デモの状態確認です。実際の稼働確認ではありません。'],['#main .panel h2','完全架空デモの動作条件','メモリ内・共有DB未接続・外部通信禁止を確認します。']]
 };
-const secured=['dashboard','clients','ipad','systemcheck'];
+const secured=['dashboard','clients','ipad','systemcheck',"cases","documents","appointments","inquiries","tasks","staff","settings"];
 const login=[['#main h1','管理画面の体験','公開DEMO専用のコードを使います。本番認証とは別です。'],['#pin','体験コード','1234を手動で入力します。自動認証はしません。'],['#auth-form button','体験デモを開く','案内を終了してからログインし、左下から操作サポートを再開できます。']];
 let card,target,items,index,origin,drag,raf=0;
 const clamp=(n,l,h)=>Math.max(l,Math.min(h,n));
